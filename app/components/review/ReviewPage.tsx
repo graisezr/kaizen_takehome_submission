@@ -1,0 +1,168 @@
+"use client"
+
+import { VehicleDetails } from "@/components/review/VehicleDetails";
+import { ErrorFallback } from "@/components/shared/ErrorFallback";
+import { Button } from "@/components/shared/ui/button";
+import { Separator } from "@/components/shared/ui/separator";
+import { formatCents } from "@/lib/formatters";
+import { API } from "@/server/api";
+import { Quote } from "@/server/pricing";
+import { format, formatDuration, intervalToDuration } from "date-fns";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { ErrorBoundary } from "react-error-boundary";
+import { MiniPageLayout } from "../shared/MiniPageLayout";
+
+const DISCOUNT_LABELS: Record<NonNullable<Quote["discountType"]>, string> = {
+  holiday: "Holiday discount",
+  long_rental: "Long rental discount",
+};
+
+function Timeline({ startDate, endDate }: { startDate: Date; endDate: Date }) {
+  return (
+    <div className="flex relative">
+      <div className="absolute top-1.5 bottom-1.5 flex flex-col items-center">
+        <div className="w-3 h-3 bg-blue-500 rounded-full border-2 border-white ring-1 z-10 ring-blue-400"></div>
+        <div className="flex-grow border-l-2 border-dotted border-gray-300"></div>
+        <div className="w-3 h-3 bg-blue-500 rounded-full border-2 border-white ring-1 z-10 ring-blue-400"></div>
+        <div className="flex-grow border-l-2 border-dotted border-gray-300"></div>
+        <div className="w-3 h-3 bg-blue-500 rounded-full border-2 border-white ring-1 z-10 ring-blue-400"></div>
+      </div>
+      <div className="flex flex-col justify-between gap-4 h-full ml-8">
+        <div>
+          <span className="text-sm text-gray-600">Pick-up</span>
+          <p className="font-medium">{format(startDate, "PPpp")}</p>
+        </div>
+        <div>
+          <p className="text-sm text-gray-600">Rental period</p>
+        </div>
+        <div>
+          <span className="text-sm text-gray-600">Drop-off</span>
+          <p className="font-medium">{format(endDate, "PPpp")}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Content() {
+  const searchParams = useSearchParams();
+  const id = searchParams.get("id");
+  const start = searchParams.get("start") ?? "";
+  const end = searchParams.get("end") ?? "";
+
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+
+  if (!id) {
+    throw new Error("No reservation ID found");
+  }
+
+  const vehicle = API.getVehicle(id);
+
+  const quote = API.getQuote({
+    vehicleId: id,
+    startTime: startDate.toISOString(),
+    endTime: endDate.toISOString(),
+  });
+
+  const handleConfirm = () => {
+    console.error("Not implemented");
+  };
+
+  const formattedDuration = formatDuration(
+    intervalToDuration({
+      start: startDate,
+      end: endDate,
+    }),
+    { delimiter: ", " },
+  );
+
+  return (
+    <div className="flex flex-col gap-8">
+      <VehicleDetails vehicle={vehicle} />
+
+      <Separator />
+
+      <div className="space-y-6">
+        <h3 className="text-2xl font-semibold mb-4">Reservation Summary</h3>
+        <div className="grid grid-cols-2 gap-6">
+          <dl className="space-y-4">
+            <div>
+              <dt className="text-sm text-gray-600">Hourly Rate</dt>
+              <dd>
+                {quote.discountType ? (
+                  <>
+                    <span className="text-lg line-through text-gray-500 mr-2">
+                      {formatCents(quote.hourlyRateCents)}
+                    </span>
+                    <span className="text-lg text-green-700">
+                      {formatCents(quote.effectiveHourlyRateCents)}
+                    </span>
+                    <span className="text-xs">/hr</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-lg">
+                      {formatCents(quote.hourlyRateCents)}
+                    </span>
+                    <span className="text-xs">/hr</span>
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-gray-600">Duration</dt>
+              <dd>{formattedDuration}</dd>
+            </div>
+            {quote.discountType && (
+              <div>
+                <dt className="text-sm text-gray-600">Discount</dt>
+                <dd className="text-green-700">
+                  {DISCOUNT_LABELS[quote.discountType]} · −
+                  {formatCents(quote.discountAmountCents)}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt className="text-sm text-gray-600">Total Cost</dt>
+              <dd>
+                {quote.discountType && (
+                  <div className="text-sm text-gray-500 line-through">
+                    {formatCents(quote.originalTotalCents)}
+                  </div>
+                )}
+                <div className="text-2xl font-medium tracking-tight">
+                  {formatCents(quote.discountedTotalCents)}
+                </div>
+              </dd>
+            </div>
+          </dl>
+
+          <Timeline startDate={startDate} endDate={endDate} />
+        </div>
+
+        <Button size="lg" className="w-full cursor-not-allowed" onClick={handleConfirm}>
+          Confirm reservation
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function ReviewPage() {
+  return (
+    <MiniPageLayout
+      title="Almost there"
+      subtitle="Your adventure is about to begin! Please confirm your reservation below."
+    >
+      <ErrorBoundary
+        fallback={<ErrorFallback message="Failed to load reservation" />}
+      >
+        <Suspense fallback={null}>
+          <Content />
+        </Suspense>
+      </ErrorBoundary>
+    </MiniPageLayout>
+  );
+}
